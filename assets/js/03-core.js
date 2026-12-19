@@ -7,7 +7,7 @@
    ===================================================================== */
 
 /* ══════════════════════════════════════════════════════════════════════
-   3. APP STATE  (in-memory only — no browser storage)
+   3. APP STATE  (auth session managed by Firebase onAuthStateChanged)
    ══════════════════════════════════════════════════════════════════════ */
 const state = {
   user: null,
@@ -52,6 +52,423 @@ function requireAuth(next) {
 }
 
 /* ══════════════════════════════════════════════════════════════════════
+   4b. FIREBASE AUTHENTICATION & FIRESTORE USER PROFILES
+   ----------------------------------------------------------------------
+   Uses Firebase Auth (email/password, email verification, password reset,
+   onAuthStateChanged persistence, signOut) and Firestore collection `users`
+   (document ID = user.uid).
+   ══════════════════════════════════════════════════════════════════════ */
+const AUTH = (() => {
+  let _auth = null;
+  let _db = null;
+  let _ready = false;
+  let _authUnsub = null;
+  let _authResolved = false;
+
+  function isConfigured() {
+    return Boolean(
+      typeof FIREBASE_CONFIG === "object" &&
+      FIREBASE_CONFIG &&
+      FIREBASE_CONFIG.apiKey &&
+      !FIREBASE_CONFIG.apiKey.startsWith("YOUR_") &&
+      FIREBASE_CONFIG.projectId &&
+      !FIREBASE_CONFIG.projectId.startsWith("YOUR_")
+    );
+  }
+
+  function ensureInit() {
+    if (!isConfigured()) {
+      throw new Error("Firebase is not configured yet. Add your Firebase Web App credentials in assets/js/01-config.js.");
+    }
+    if (typeof window.firebase === "undefined" || !window.firebase.auth || !window.firebase.firestore) {
+      throw new Error("Firebase SDK failed to load. Check your internet connection and reload.");
+    }
+    if (!_ready) {
+      if (!window.firebase.apps.length) {
+        window.firebase.initializeApp(FIREBASE_CONFIG);
+      }
+      _auth = window.firebase.auth();
+      _db = window.firebase.firestore();
+      try {
+        _db.settings({ experimentalForceLongPolling: true, merge: true });
+      } catch (_) {}
+      _ready = true;
+    }
+    return { auth: _auth, db: _db };
+  }
+
+  function normalizeEmail(email) {
+    return String(email || "").trim().toLowerCase();
+  }
+
+  function initials(name) {
+    const parts = String(name || "U").trim().split(/\s+/).filter(Boolean);
+    if (!parts.length) return "U";
+    return (parts[0][0] + (parts.length > 1 ? parts[parts.length - 1][0] : "")).toUpperCase();
+  }
+
+  function displayName(user) {
+    return (user && (user.name || user.displayName)) || "Resident";
+  }
+
+  function isValidEmail(email) {
+    return /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(normalizeEmail(email));
+  }
+
+  function isValidMobile(mobile) {
+    return /^\d{10}$/.test(String(mobile || "").replace(/\D/g, ""));
+  }
+
+  function isValidPincode(pin) {
+    return /^\d{6}$/.test(String(pin || "").replace(/\D/g, ""));
+  }
+
+  function spinnerHtml(label) {
+    return '<span class="spinner" aria-hidden="true"></span><span>' + esc(label || "Please wait…") + "</span>";
+  }
+
+  function clearLegacyLocalAuth() {
+    try {
+      localStorage.removeItem("citycare_users");
+      localStorage.removeItem("citycare_current_user");
+      localStorage.removeItem("citycare_last_user");
+    } catch (_) {}
+  }
+
+  function friendlyError(err) {
+    const code = (err && err.code) || "";
+    switch (code) {
+      case "auth/email-already-in-use":
+        return "This email is already registered. Please sign in instead.";
+      case "auth/invalid-email":
+        return "Please enter a valid email address.";
+      case "auth/weak-password":
+        return "Password should be at least 6 characters.";
+      case "auth/user-not-found":
+      case "auth/wrong-password":
+      case "auth/invalid-credential":
+        return "Invalid email or password. Please check and try again.";
+      case "auth/too-many-requests":
+        return "Too many attempts. Please wait a moment and try again.";
+      case "auth/network-request-failed":
+        return "Network error. Check your internet connection and try again.";
+      case "auth/operation-not-allowed":
+        return "Email/Password sign-in is not enabled in Firebase Authentication.";
+      case "permission-denied":
+        return "Firestore permission denied. Check your Firestore security rules for the 'users' collection.";
+      case "unavailable":
+        return "Cloud Firestore is temporarily unavailable. Check your internet connection and verify Firestore Database is created.";
+      case "not-found":
+        return "Cloud Firestore database not found. Create the (default) Firestore Database in Firebase Console.";
+      default:
+        return (err && err.message) || "Something went wrong. Please try again.";
+    }
+  }
+
+  function withTimeout(promise, ms) {
+    let timer;
+    return Promise.race([
+      promise,
+      new Promise((_, reject) => {
+        timer = setTimeout(() => reject(new Error("Request timed out.")), ms);
+      }),
+    ]).finally(() => clearTimeout(timer));
+  }
+
+  function baseProfile(fbUser) {
+    return {
+      uid: fbUser.uid,
+      name: fbUser.displayName || "Resident",
+      mobile: "",
+      email: fbUser.email || "",
+      address: "",
+      pincode: "",
+      createdAt: (fbUser.metadata && fbUser.metadata.creationTime) || new Date().toISOString(),
+      emailVerified: Boolean(fbUser.emailVerified),
+    };
+  }
+
+  async function loadProfileFromFirestore(fbUser) {
+    const fallback = baseProfile(fbUser);
+    try {
+      const { db } = ensureInit();
+      const snap = await withTimeout(db.collection("users").doc(fbUser.uid).get(), 8000);
+      if (snap.exists) {
+        const data = snap.data() || {};
+        return {
+          ...fallback,
+          ...data,
+          uid: fbUser.uid,
+          name: data.name || fbUser.displayName || "Resident",
+          email: data.email || fbUser.email || "",
+          emailVerified: Boolean(fbUser.emailVerified),
+        };
+      }
+      console.warn("No Firestore profile document found at users/" + fbUser.uid);
+    } catch (err) {
+      console.error("Firestore profile load error:", err);
+    }
+    return fallback;
+  }
+
+  function hydrateProfileInBackground(fbUser) {
+    const uid = fbUser.uid;
+    loadProfileFromFirestore(fbUser).then(profile => {
+      if (!state.user || state.user.uid !== uid) return;
+      state.user = {
+        ...state.user,
+        ...profile,
+        name: profile.name && profile.name !== "Resident" ? profile.name : (state.user.name || profile.name),
+        mobile: profile.mobile || state.user.mobile || "",
+        address: profile.address || state.user.address || "",
+        pincode: profile.pincode || state.user.pincode || "",
+        emailVerified: Boolean(fbUser.emailVerified),
+      };
+      renderNav();
+      const currentRoute = (location.hash || "#/").split("?")[0];
+      if (currentRoute === "#/me") pageMe();
+    });
+    fbUser.getIdToken().then(token => {
+      if (state.user && state.user.uid === uid) API_CONFIG.authToken = token;
+    }).catch(() => {});
+  }
+
+  function initListener() {
+    clearLegacyLocalAuth();
+    if (!isConfigured()) return;
+    let ctx;
+    try {
+      ctx = ensureInit();
+    } catch (_) {
+      return;
+    }
+    if (_authUnsub) return;
+
+    _authUnsub = ctx.auth.onAuthStateChanged(fbUser => {
+      _authResolved = true;
+      if (fbUser) {
+        // Set Auth user immediately so reloads & sign-in feel instant
+        state.user = state.user && state.user.uid === fbUser.uid
+          ? { ...baseProfile(fbUser), ...state.user, emailVerified: Boolean(fbUser.emailVerified) }
+          : baseProfile(fbUser);
+        API_CONFIG.authToken = "firebase-" + fbUser.uid;
+        renderNav();
+        const currentRoute = (location.hash || "#/").split("?")[0];
+        if (currentRoute === "#/me") pageMe();
+        // Fetch Firestore profile fields in the background (non-blocking)
+        hydrateProfileInBackground(fbUser);
+      } else {
+        state.user = null;
+        API_CONFIG.authToken = null;
+        renderNav();
+        const currentRoute = (location.hash || "#/").split("?")[0];
+        if (currentRoute === "#/me") pageMe();
+      }
+    });
+  }
+
+  async function signUp({ name, mobile, email, address, pincode, password }) {
+    const { auth, db } = ensureInit();
+    const cleanName = String(name || "").trim();
+    const cleanEmail = normalizeEmail(email);
+    const cleanMobile = String(mobile || "").replace(/\D/g, "");
+    const cleanAddress = String(address || "").trim();
+    const cleanPincode = String(pincode || "").replace(/\D/g, "");
+
+    const cred = await auth.createUserWithEmailAndPassword(cleanEmail, password);
+    const fbUser = cred.user;
+
+    const profile = {
+      uid: fbUser.uid,
+      name: cleanName,
+      mobile: cleanMobile,
+      email: fbUser.email || cleanEmail,
+      address: cleanAddress,
+      pincode: cleanPincode,
+      createdAt: new Date().toISOString(),
+    };
+
+    // Immediately show the user as signed in
+    state.user = { ...profile, emailVerified: Boolean(fbUser.emailVerified) };
+    API_CONFIG.authToken = "firebase-" + fbUser.uid;
+    renderNav();
+
+    // Run displayName update, email verification, and Firestore save in parallel
+    let verificationSent = false;
+    let profileSaved = false;
+    let profileError = null;
+    const [, verifyRes, saveRes] = await Promise.allSettled([
+      fbUser.updateProfile({ displayName: cleanName }),
+      withTimeout(fbUser.sendEmailVerification(), 8000),
+      withTimeout(db.collection("users").doc(fbUser.uid).set(profile, { merge: true }), 8000),
+    ]);
+
+    if (verifyRes.status === "fulfilled") verificationSent = true;
+    else console.warn("Email verification send failed:", verifyRes.reason);
+
+    if (saveRes.status === "fulfilled") {
+      profileSaved = true;
+    } else {
+      profileError = friendlyError(saveRes.reason);
+      console.error("Firestore profile save failed:", saveRes.reason);
+    }
+
+    fbUser.getIdToken().then(token => {
+      if (state.user && state.user.uid === fbUser.uid) API_CONFIG.authToken = token;
+    }).catch(() => {});
+
+    return { user: state.user, verificationSent, profileSaved, profileError };
+  }
+
+  async function signIn(email, password) {
+    const { auth } = ensureInit();
+    const cred = await auth.signInWithEmailAndPassword(normalizeEmail(email), password);
+    // Instant sign-in using Firebase Auth profile; enrich from Firestore in background
+    const profile = baseProfile(cred.user);
+    state.user = profile;
+    API_CONFIG.authToken = "firebase-" + cred.user.uid;
+    renderNav();
+    hydrateProfileInBackground(cred.user);
+    return profile;
+  }
+
+  async function resetPassword(email) {
+    const { auth } = ensureInit();
+    await auth.sendPasswordResetEmail(normalizeEmail(email));
+  }
+
+  async function resendVerificationEmail() {
+    const { auth } = ensureInit();
+    if (!auth.currentUser) throw new Error("No signed-in user.");
+    await auth.currentUser.sendEmailVerification();
+  }
+
+  async function updateProfileDetails({ name, mobile, address, pincode }) {
+    const { auth, db } = ensureInit();
+    const fbUser = auth.currentUser;
+    if (!fbUser) throw new Error("Please sign in again.");
+
+    const cleanName = String(name || "").trim();
+    const cleanMobile = String(mobile || "").replace(/\D/g, "");
+    const cleanAddress = String(address || "").trim();
+    const cleanPincode = String(pincode || "").replace(/\D/g, "");
+
+    const payload = {
+      uid: fbUser.uid,
+      name: cleanName,
+      mobile: cleanMobile,
+      email: fbUser.email || (state.user && state.user.email) || "",
+      address: cleanAddress,
+      pincode: cleanPincode,
+      createdAt: (state.user && state.user.createdAt) || (fbUser.metadata && fbUser.metadata.creationTime) || new Date().toISOString(),
+    };
+
+    try {
+      await withTimeout(db.collection("users").doc(fbUser.uid).set(payload, { merge: true }), 8000);
+    } catch (err) {
+      console.error("Firestore profile save error:", err);
+      const isTimeout = err && /timed out/i.test(err.message || "");
+      throw new Error(
+        isTimeout
+          ? "Firestore request timed out. Confirm Cloud Firestore Database is created and Rules allow writing to users/" + fbUser.uid + "."
+          : friendlyError(err)
+      );
+    }
+
+    if (cleanName && fbUser.displayName !== cleanName) {
+      try { await fbUser.updateProfile({ displayName: cleanName }); } catch (_) {}
+    }
+
+    state.user = { ...payload, emailVerified: Boolean(fbUser.emailVerified) };
+    renderNav();
+    return state.user;
+  }
+
+  async function refreshVerificationStatus() {
+    const { auth } = ensureInit();
+    if (!auth.currentUser) return false;
+    await auth.currentUser.reload();
+    const verified = Boolean(auth.currentUser.emailVerified);
+    if (state.user) state.user.emailVerified = verified;
+    return verified;
+  }
+
+  async function logout(redirectHash) {
+    try {
+      if (isConfigured()) {
+        const { auth } = ensureInit();
+        await auth.signOut();
+      }
+    } catch (err) {
+      console.warn("Sign out error:", err);
+    }
+    clearLegacyLocalAuth();
+    state.user = null;
+    API_CONFIG.authToken = null;
+    closeNavUserMenu();
+    renderNav();
+    toast("Logged out");
+    go(redirectHash || "#/login");
+  }
+
+  /* ---- password visibility eye icon helper ---- */
+  function eyeSvg(isVisible) {
+    return isVisible
+      ? '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94"/><path d="M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19"/><path d="M14.12 14.12a3 3 0 1 1-4.24-4.24"/><line x1="1" y1="1" x2="23" y2="23"/></svg>'
+      : '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>';
+  }
+
+  function wirePasswordToggle(btnEl, inputEl) {
+    if (!btnEl || !inputEl) return;
+    btnEl.innerHTML = eyeSvg(false);
+    btnEl.setAttribute("aria-label", "Show password");
+    btnEl.setAttribute("aria-pressed", "false");
+    btnEl.onclick = () => {
+      const show = inputEl.type === "password";
+      inputEl.type = show ? "text" : "password";
+      btnEl.innerHTML = eyeSvg(show);
+      btnEl.setAttribute("aria-label", show ? "Hide password" : "Show password");
+      btnEl.setAttribute("aria-pressed", show ? "true" : "false");
+    };
+  }
+
+  addEventListener("keydown", e => {
+    if (e.key === "Escape") closeNavUserMenu();
+  });
+
+  function isAuthResolved() {
+    return !isConfigured() || _authResolved;
+  }
+
+  function getDb() {
+    return ensureInit().db;
+  }
+
+  function getAuth() {
+    return ensureInit().auth;
+  }
+
+  return {
+    isConfigured, isAuthResolved, getDb, getAuth, initListener, normalizeEmail, initials, displayName,
+    isValidEmail, isValidMobile, isValidPincode, spinnerHtml, friendlyError,
+    signUp, signIn, resetPassword, resendVerificationEmail, refreshVerificationStatus,
+    updateProfileDetails, logout, eyeSvg, wirePasswordToggle,
+  };
+})();
+
+function closeNavUserMenu() {
+  const menu = document.getElementById("navUserMenu");
+  const btn = document.getElementById("navUserBtn");
+  if (menu) menu.classList.remove("open");
+  if (btn) btn.setAttribute("aria-expanded", "false");
+}
+
+document.addEventListener("click", e => {
+  const wrap = document.querySelector(".nav-user-wrap");
+  if (wrap && !wrap.contains(e.target)) closeNavUserMenu();
+});
+
+/* ══════════════════════════════════════════════════════════════════════
    5. SHELL — nav rendering
    ══════════════════════════════════════════════════════════════════════ */
 const ICONS = {
@@ -68,17 +485,57 @@ function renderNav() {
   const route = (location.hash || "#/").split("?")[0];
   const on = h => (route === h || (h !== "#/" && route.startsWith(h)) ? "on" : "");
 
+  const userNav = state.user
+    ? '<div class="nav-user-wrap">' +
+        '<button type="button" class="nav-user-btn" id="navUserBtn" aria-haspopup="true" aria-expanded="false">' +
+          '<span class="avatar sm">' + esc(AUTH.initials(AUTH.displayName(state.user))) + "</span>" +
+          '<span class="uname">' + esc(AUTH.displayName(state.user)) + "</span>" +
+          '<span class="caret" aria-hidden="true">▾</span>' +
+        "</button>" +
+        '<div class="nav-user-menu" id="navUserMenu" role="menu">' +
+          '<div class="nav-user-head">' +
+            '<span class="avatar">' + esc(AUTH.initials(AUTH.displayName(state.user))) + "</span>" +
+            '<div style="min-width:0">' +
+              '<div class="nu-name">' + esc(AUTH.displayName(state.user)) + "</div>" +
+              '<div class="nu-email">' + esc(state.user.email || "—") + "</div>" +
+            "</div>" +
+          "</div>" +
+          '<div class="nav-user-details">' +
+            '<div class="nud-row"><span class="nud-l">Mobile</span><span class="nud-v mono">' + esc(state.user.mobile || "—") + "</span></div>" +
+            '<div class="nud-row"><span class="nud-l">Address</span><span class="nud-v">' + esc(state.user.address || "—") + "</span></div>" +
+            '<div class="nud-row"><span class="nud-l">Pincode</span><span class="nud-v mono">' + esc(state.user.pincode || "—") + "</span></div>" +
+          "</div>" +
+          '<div class="nav-user-actions">' +
+            '<a class="btn ghost sm" href="#/me" id="navProfileLink">Profile</a>' +
+            '<button type="button" class="btn sm" id="navLogoutBtn" style="background:var(--oxide);color:var(--on-oxide)">Log out</button>' +
+          "</div>" +
+        "</div>" +
+      "</div>"
+    : '<a class="' + on("#/login") + '" href="#/login">Sign in</a>';
+
   $("#deskNav").innerHTML = [
     '<a class="' + on("#/") + '" href="#/">Home</a>',
     '<a class="' + on("#/dashboard") + '" href="#/dashboard">Public register</a>',
     '<a class="' + on("#/transparency") + '" href="#/transparency">Scorecards</a>',
     '<a class="' + on("#/emergency") + '" href="#/emergency" style="color:var(--oxide)">Emergency</a>',
     '<a class="' + on("#/about") + '" href="#/about">How it works</a>',
-    state.user
-      ? '<a class="' + on("#/me") + '" href="#/me">' + esc(state.user.displayName) + "</a>"
-      : '<a class="' + on("#/login") + '" href="#/login">Sign in</a>',
+    userNav,
     '<a class="cta" href="#/report">File a report</a>',
   ].join("");
+
+  const userBtn = document.getElementById("navUserBtn");
+  const userMenu = document.getElementById("navUserMenu");
+  if (userBtn && userMenu) {
+    userBtn.onclick = e => {
+      e.stopPropagation();
+      const open = userMenu.classList.toggle("open");
+      userBtn.setAttribute("aria-expanded", open ? "true" : "false");
+    };
+    const profLink = document.getElementById("navProfileLink");
+    if (profLink) profLink.onclick = () => closeNavUserMenu();
+    const outBtn = document.getElementById("navLogoutBtn");
+    if (outBtn) outBtn.onclick = () => AUTH.logout("#/login");
+  }
 
   $("#tabbar").innerHTML = [
     ['#/', "home", "Home"], ['#/report', "report", "Report"],
@@ -86,19 +543,62 @@ function renderNav() {
   ].map(([h, i, l]) => '<a class="' + on(h) + '" href="' + h + '">' + icon(i) + "<span>" + l + "</span></a>").join("");
 
   const b = $("#apiBadge");
-  b.textContent = API_CONFIG.useMock ? "API: mock" : "API: live";
-  b.className = "api-badge " + (API_CONFIG.useMock ? "mock" : "live");
+  b.textContent = "DB: Firestore";
+  b.className = "api-badge live";
 }
 
 /* ══════════════════════════════════════════════════════════════════════
    6. SHARED COMPONENTS
    ══════════════════════════════════════════════════════════════════════ */
+function compressImageToDataUrl(file, maxWidth = 800, quality = 0.72) {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onerror = () => reject(new Error("Could not read image file."));
+    reader.onload = () => {
+      const img = new Image();
+      img.onerror = () => reject(new Error("Invalid image file."));
+      img.onload = () => {
+        const tryCompress = (wLimit, q) => {
+          const scale = Math.min(1, wLimit / img.width);
+          const canvas = document.createElement("canvas");
+          canvas.width = Math.max(1, Math.round(img.width * scale));
+          canvas.height = Math.max(1, Math.round(img.height * scale));
+          const ctx = canvas.getContext("2d");
+          ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+          return canvas.toDataURL("image/jpeg", q);
+        };
+        let dataUrl = tryCompress(maxWidth, quality);
+        if (dataUrl.length > 220000) dataUrl = tryCompress(640, 0.58);
+        if (dataUrl.length > 220000) dataUrl = tryCompress(480, 0.48);
+        const bytes = Math.round((dataUrl.length * 3) / 4);
+        resolve({ dataUrl, bytes });
+      };
+      img.src = reader.result;
+    };
+    reader.readAsDataURL(file);
+  });
+}
+
+function openPhotoModal(src, caption) {
+  let el = document.getElementById("photoLightbox");
+  if (!el) {
+    el = document.createElement("div");
+    el.id = "photoLightbox";
+    el.style.cssText = "position:fixed;inset:0;z-index:120;background:rgba(7,12,10,.88);display:flex;flex-direction:column;align-items:center;justify-content:center;padding:20px;gap:12px;cursor:zoom-out";
+    el.onclick = () => el.remove();
+    document.body.appendChild(el);
+  }
+  el.innerHTML =
+    '<img src="' + src + '" alt="' + esc(caption || "Report photo") + '" style="max-width:94vw;max-height:82vh;border-radius:10px;box-shadow:0 20px 50px rgba(0,0,0,.6);object-fit:contain">' +
+    (caption ? '<div style="color:#E7EDE9;font-size:13px;text-align:center;max-width:80vw">' + esc(caption) + "</div>" : "") +
+    '<button type="button" class="btn ghost sm" style="color:#E7EDE9;border-color:rgba(255,255,255,.3)">Close</button>';
+}
+
 function reportCard(r) {
   const hot = r.daysOpen > 21 && !["verified_fixed"].includes(r.status);
-  const cat = CATEGORIES.find(c => c.id === r.categoryId) || CATEGORIES[0];
   return (
   '<a class="rcard" href="#/report/' + esc(r.ref) + '">' +
-    '<div class="rphoto">' + catImg(cat, 132) +
+    '<div class="rphoto">' + reportImg(r, 152) +
       '<span class="rphoto-stamp">' + stampHtml(r.status) + "</span></div>" +
     '<div class="docket"><span>' + esc(r.ref) + "</span>" +
       '<span class="days-badge ' + (hot ? "hot" : "") + '">' +
@@ -107,12 +607,14 @@ function reportCard(r) {
       '<div style="margin-bottom:7px">' +
         '<span class="pill">' + r.categoryIcon + " " + esc(r.categoryName) + "</span></div>" +
       "<h3>" + esc(r.title) + "</h3>" +
-      '<div style="font-size:13px;color:var(--muted)">' + esc(r.address) + "</div>" +
-      '<div class="meta" style="margin-top:7px"><span>' + r.mediaCount +
-        (r.mediaCount === 1 ? " photo" : " photos") + " attached</span></div>" +
+      '<div style="font-size:13px;color:var(--muted)">' + esc(r.address || r.ulb || "—") + "</div>" +
+      '<div class="meta" style="margin-top:8px">' +
+        '<span>By <strong style="color:var(--ink-2)">' + esc(r.reporter || "Resident") + "</strong></span>" +
+        "<span>" + r.mediaCount + (r.mediaCount === 1 ? " photo" : " photos") + "</span>" +
+      "</div>" +
       '<div class="meta">' +
         "<span>▲ " + nf(r.supportCount) + " supporting</span>" +
-        "<span>" + esc(r.ulb) + "</span>" +
+        "<span>" + esc(r.ulb || "—") + "</span>" +
         "<span>" + ago(r.createdAt) + "</span>" +
       "</div></div></a>");
 }

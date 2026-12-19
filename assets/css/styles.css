@@ -539,3 +539,96 @@ footer.ft{border-top:1px solid var(--line);margin-top:40px;padding:26px 0;font-s
 
 .skel{background:linear-gradient(90deg,var(--line-2) 25%,var(--card) 50%,var(--line-2) 75%);background-size:200% 100%;animation:sk 1.3s infinite;border-radius:var(--r-sm)}
 @keyframes sk{0%{background-position:200% 0}100%{background-position:-200% 0}}
+
+/* ============================================================
+   AUTH — tabs, password toggle, quick re-login, OTP modal & toast
+   ============================================================ */
+.auth-tabs{
+  display:flex;gap:0;border:1px solid var(--line);border-radius:var(--r-sm);
+  overflow:hidden;background:var(--paper);margin-bottom:18px;
+}
+.auth-tabs button{
+  flex:1;padding:10px 12px;border:none;background:transparent;cursor:pointer;
+  font-size:13.5px;font-weight:600;color:var(--muted);min-height:42px;
+  transition:background .15s,color .15s;
+}
+.auth-tabs button + button{border-left:1px solid var(--line)}
+.auth-tabs button:hover:not(.on){background:var(--green-lt);color:var(--green)}
+.auth-tabs button.on{background:var(--green);color:var(--on-accent)}
+
+.pw-wrap{position:relative;display:flex;align-items:center}
+.pw-wrap input.i{padding-right:46px}
+.pw-toggle{
+  position:absolute;right:6px;width:36px;height:36px;border:none;border-radius:var(--r-sm);
+  background:transparent;color:var(--muted);cursor:pointer;display:grid;place-items:center;
+  transition:background .15s,color .15s;
+}
+.pw-toggle:hover{background:var(--green-lt);color:var(--green)}
+.pw-toggle svg{width:19px;height:19px;fill:none;stroke:currentColor;stroke-width:1.9;stroke-linecap:round;stroke-linejoin:round}
+
+.field-grid-2{display:grid;grid-template-columns:1fr;gap:0 14px}
+@media(min-width:560px){ .field-grid-2{grid-template-columns:1fr 1fr} }
+
+.avatar{
+  width:40px;height:40px;border-radius:50%;flex:none;display:grid;place-items:center;
+  background:var(--green);color:var(--on-accent);font-family:var(--f-display);
+  font-weight:700;font-size:15px;letter-spacing:.02em;
+}
+.avatar.sm{width:26px;height:26px;font-size:11px}
+
+/* Inline loading spinner for async buttons */
+.spinner{
+  display:inline-block;width:15px;height:15px;border-radius:50%;
+  border:2px solid currentColor;border-top-color:transparent;
+  animation:ccSpin .65s linear infinite;flex:none;
+}
+.btn.sm .spinner{width:13px;height:13px;border-width:1.8px}
+@keyframes ccSpin{to{transform:rotate(360deg)}}
+
+/* Navbar profile dropdown */
+.nav-user-wrap{position:relative;margin-left:4px}
+.nav-user-btn{
+  display:inline-flex;align-items:center;gap:8px;padding:5px 11px 5px 6px;
+  border-radius:100px;border:1px solid var(--line);background:var(--card);
+  color:var(--ink);font-size:13.5px;font-weight:600;cursor:pointer;
+  transition:border-color .15s,background .15s;min-height:36px;max-width:200px;
+}
+.nav-user-btn:hover,.nav-user-btn[aria-expanded="true"]{border-color:var(--green);background:var(--green-lt)}
+.nav-user-btn .uname{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.nav-user-btn .caret{font-size:10px;color:var(--muted);flex:none}
+.nav-user-menu{
+  position:absolute;right:0;top:calc(100% + 8px);width:300px;max-width:calc(100vw - 24px);
+  background:var(--card);border:1px solid var(--line);border-radius:var(--r);
+  box-shadow:0 16px 38px -12px rgba(0,0,0,.35);padding:14px;z-index:65;
+  display:none;
+}
+.nav-user-menu.open{display:block}
+.nav-user-head{display:flex;align-items:center;gap:11px;padding-bottom:12px;border-bottom:1px solid var(--line-2)}
+.nav-user-head .nu-name{font-weight:700;font-size:14.5px;color:var(--ink);line-height:1.2}
+.nav-user-head .nu-email{font-family:var(--f-mono);font-size:11.5px;color:var(--muted);word-break:break-all;margin-top:2px}
+.nav-user-details{padding:10px 0;border-bottom:1px solid var(--line-2);display:grid;gap:6px;font-size:12.5px}
+.nav-user-details .nud-row{display:flex;gap:8px;justify-content:space-between;align-items:flex-start}
+.nav-user-details .nud-l{color:var(--muted);flex:none}
+.nav-user-details .nud-v{color:var(--ink);font-weight:500;text-align:right;word-break:break-word}
+.nav-user-actions{display:flex;gap:8px;padding-top:11px}
+
+/* Profile details grid on #/me */
+.profile-kv{display:grid;grid-template-columns:1fr;gap:0}
+.profile-kv .pkv-row{
+  display:flex;justify-content:space-between;align-items:flex-start;gap:16px;
+  padding:11px 0;border-top:1px solid var(--line-2);font-size:14px;
+}
+.profile-kv .pkv-row:first-child{border-top:none;padding-top:4px}
+.profile-kv .pkv-l{font-size:13px;color:var(--muted);flex:none}
+.profile-kv .pkv-v{font-weight:500;text-align:right;word-break:break-word;color:var(--ink)}
+.profile-kv .pkv-v.mono{font-size:12.5px}
+
+/* Helper link style for errors with CTAs */
+.err a{color:var(--green);font-weight:600;text-decoration:underline}
+
+/* Ensure topbar nav active state doesn't style dropdown internal links wrongly */
+nav.desk .nav-user-menu a{padding:7px 13px;font-size:13px;border-radius:var(--r-sm)}
+nav.desk .nav-user-menu a.btn{background:var(--green);color:var(--on-accent);flex:1;justify-content:center}
+nav.desk .nav-user-menu a.btn:hover{background:var(--green-2);color:var(--on-accent)}
+nav.desk .nav-user-menu a.btn.ghost{background:transparent;color:var(--green);border-color:var(--line)}
+nav.desk .nav-user-menu a.btn.ghost:hover{background:var(--green-lt)}

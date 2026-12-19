@@ -29,6 +29,17 @@ const API_CONFIG = {
   authToken : null,
 };
 
+/* Firebase configuration for City Care (project: city-care-1064c). */
+const FIREBASE_CONFIG = {
+  apiKey            : "AIzaSyB7w2aT4Nyg9MFSrpSHHOPLqFNZx3Q7SYw",
+  authDomain        : "city-care-1064c.firebaseapp.com",
+  projectId         : "city-care-1064c",
+  storageBucket     : "city-care-1064c.firebasestorage.app",
+  messagingSenderId : "738246612945",
+  appId             : "1:738246612945:web:7c74ee7b01126b3f90f2f0",
+  measurementId     : "G-ZDC22QH2L6",
+};
+
 /* Every endpoint the front end can call. `auth:true` attaches the bearer token.
    Path params are written as {name} and substituted from opts.pathParams.     */
 const ENDPOINTS = {
@@ -51,6 +62,7 @@ const ENDPOINTS = {
   getReport       : { method:"GET",  path:"/reports/{ref}"                         },
   supportReport   : { method:"POST", path:"/reports/{ref}/support", auth:true      },
   withdrawReport  : { method:"POST", path:"/reports/{ref}/withdraw",auth:true      },
+  deleteReport    : { method:"DELETE",path:"/reports/{ref}",        auth:true      },
   myReports       : { method:"GET",  path:"/reports/mine",          auth:true      },
 
   // --- media (Boomi -> Drive) ----------------------------------------

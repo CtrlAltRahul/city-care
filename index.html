@@ -58,6 +58,11 @@
 
 <div id="toast"></div>
 
+<!-- Firebase SDK (Auth + Firestore) — compat build for classic global scripts -->
+<script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-auth-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore-compat.js"></script>
+
 <!-- One shared global scope. Load order is load-bearing:
      config -> mock -> core -> pages -> router.
      Do not reorder these, and do not add defer/async. -->

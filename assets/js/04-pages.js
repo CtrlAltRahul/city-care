@@ -26,22 +26,8 @@ async function pageHome() {
         '<a class="btn ghost" href="#/dashboard">Browse the register</a></div>' +
       '<div class="counter-slab reveal" id="counterSlab"><div class="skel" style="height:230px"></div></div>' +
       "</div>" +
-      '<aside class="hero-photo reveal">' +
-        '<div class="rcard" style="cursor:default">' +
-          '<div class="rphoto">' +
-            '<img src="' + MEDIA.url(HERO_PHOTO, 900) + '" alt="Uncollected waste beside a street in Varanasi" ' +
-              'loading="eager" decoding="async" ' +
-              "onerror=\"imgFail(this,'garbage','%F0%9F%97%91')\" " +
-              'style="width:100%;height:300px;object-fit:cover;display:block">' +
-            '<span class="rphoto-stamp">' + stampHtml("verified_broken") + "</span></div>" +
-          '<div class="docket"><span>NR-2026-K4M2XP</span><span class="days-badge hot">61 days open</span></div>' +
-          '<div class="body"><div style="margin-bottom:7px"><span class="pill">🗑 Garbage &amp; sanitation</span></div>' +
-            "<h3>Closed by the department twice. Still there.</h3>" +
-            '<div style="font-size:13px;color:var(--muted)">Varanasi · Ward 41</div>' +
-            '<div class="meta"><span>▲ 214 supporting</span><span>2 disputed closures</span></div></div>' +
-        "</div>" +
-        '<p style="font-size:12px;color:var(--muted);margin-top:10px;text-align:center">' +
-          "An illustration of the case record. Photo: Wikimedia Commons.</p>" +
+      '<aside class="hero-photo reveal" id="heroCardSlot">' +
+        '<div class="skel" style="height:360px;border-radius:var(--r)"></div>' +
       "</aside>" +
     "</div></section>" +
 
@@ -91,10 +77,17 @@ async function pageHome() {
     ]);
     $("#counterSlab").innerHTML =
       '<div class="counter-head"><span class="eyebrow">Live across the register</span>' +
-        '<span class="mono" style="font-size:11px;color:var(--muted)">' + s.citiesCovered +
-        " cities · " + s.statesCovered + " states</span></div>" +
+        '<span class="mono" style="font-size:11px;color:var(--muted)">' +
+          nf(s.totalReports) + (s.totalReports === 1 ? " report" : " reports") +
+          " · " + s.citiesCovered + (s.citiesCovered === 1 ? " city" : " cities") +
+          " · " + s.statesCovered + (s.statesCovered === 1 ? " state" : " states") +
+        "</span></div>" +
       '<div class="counter-big"><div class="num" id="bigNum">0</div>' +
-        '<div class="cap">cumulative days that reported problems have stayed unfixed</div></div>' +
+        '<div class="cap">' +
+          (s.totalReports
+            ? "cumulative days that reported problems have stayed unfixed"
+            : "no open reports yet — file the first real report below") +
+        "</div></div>" +
       '<div class="counter-strip">' +
         '<div><div class="v">' + nf(s.openReports) + '</div><div class="l">still open</div></div>' +
         '<div><div class="v" style="color:var(--teal)">' + nf(s.verifiedFixed) + '</div><div class="l">verified fixed</div></div>' +
@@ -102,172 +95,295 @@ async function pageHome() {
           '%</div><div class="l">closures disputed by residents</div></div>' +
       "</div>";
     countUp($("#bigNum"), s.totalDaysOpen);
-    $("#recent").innerHTML =
-      '<div class="grid" style="grid-template-columns:repeat(auto-fill,minmax(280px,1fr))">' +
-      list.items.map(reportCard).join("") + "</div>";
+
+    const lr = s.latestReport;
+    if (lr) {
+      const hot = lr.daysOpen > 21 && lr.status !== "verified_fixed";
+      $("#heroCardSlot").innerHTML =
+        '<a class="rcard" href="#/report/' + esc(lr.ref) + '">' +
+          '<div class="rphoto">' + reportImg(lr, 280) +
+            '<span class="rphoto-stamp">' + stampHtml(lr.status) + "</span></div>" +
+          '<div class="docket"><span>' + esc(lr.ref) + "</span>" +
+            '<span class="days-badge ' + (hot ? "hot" : "") + '">' +
+              (lr.status === "verified_fixed" ? "closed" : lr.daysOpen + " days open") + "</span></div>" +
+          '<div class="body">' +
+            '<div class="spread" style="margin-bottom:7px">' +
+              '<span class="pill">' + lr.categoryIcon + " " + esc(lr.categoryName) + "</span>" +
+              '<span class="mono" style="font-size:11px;color:var(--muted)">Latest report</span>' +
+            "</div>" +
+            "<h3>" + esc(lr.title) + "</h3>" +
+            '<div style="font-size:13px;color:var(--muted)">' + esc(lr.address || lr.ulb || "—") + "</div>" +
+            '<div class="meta" style="margin-top:9px">' +
+              '<span>Filed by <strong style="color:var(--ink)">' + esc(lr.reporter || "Resident") + "</strong></span>" +
+              "<span>" + lr.mediaCount + (lr.mediaCount === 1 ? " photo" : " photos") + "</span>" +
+            "</div>" +
+            '<div class="meta">' +
+              "<span>▲ " + nf(lr.supportCount) + " supporting</span>" +
+              "<span>" + nf(s.totalReports) + (s.totalReports === 1 ? " report total" : " reports total") + "</span>" +
+              "<span>" + ago(lr.createdAt) + "</span>" +
+            "</div>" +
+          "</div>" +
+        "</a>";
+    } else {
+      $("#heroCardSlot").innerHTML =
+        '<div class="card" style="text-align:center;padding:34px 24px">' +
+          '<div class="eyebrow">Live register</div>' +
+          '<h3 style="margin:12px 0 8px">No reports filed yet</h3>' +
+          '<p style="font-size:13.5px;color:var(--muted);margin:0 auto 18px;max-width:30ch">' +
+            "When residents submit a report, the latest case appears here with its photo, status, and who filed it." +
+          "</p>" +
+          '<a class="btn sm" href="#/report">File the first report</a>' +
+        "</div>";
+    }
+
+    $("#recent").innerHTML = list.items.length
+      ? '<div class="grid" style="grid-template-columns:repeat(auto-fill,minmax(280px,1fr))">' +
+          list.items.map(reportCard).join("") + "</div>"
+      : '<div class="empty card"><h3>No reports yet</h3>' +
+          "<p>Every report shown here comes directly from Firestore — zero sample data.</p>" +
+          '<a class="btn" href="#/report">File the first report</a></div>';
     wireReveal();
   } catch (e) {
     $("#counterSlab").innerHTML = errorBox(e.message);
+    $("#heroCardSlot").innerHTML = "";
     $("#recent").innerHTML = "";
   }
 }
 
-/* ---------- LOGIN ---------- */
+/* ---------- AUTH TABS HELPER ---------- */
+function authTabsHtml(active, next) {
+  const q = next && next !== "#/" ? "?next=" + encodeURIComponent(next) : "";
+  return '<div class="auth-tabs" role="tablist" aria-label="Authentication">' +
+    '<button type="button" role="tab" aria-selected="' + (active === "login") + '" class="' + (active === "login" ? "on" : "") + '" onclick="go(\'#/login' + q + '\')">Sign In</button>' +
+    '<button type="button" role="tab" aria-selected="' + (active === "register") + '" class="' + (active === "register" ? "on" : "") + '" onclick="go(\'#/register' + q + '\')">Create Account</button>' +
+  "</div>";
+}
+
+function firebaseSetupBanner() {
+  if (AUTH.isConfigured()) return "";
+  return '<div class="banner warn" style="margin-bottom:16px"><div>' +
+    '<strong>Firebase config needed.</strong> Add your Firebase Web App credentials in ' +
+    '<code class="mono" style="font-size:12px">assets/js/01-config.js</code> to connect Authentication &amp; Firestore.' +
+  "</div></div>";
+}
+
+/* ---------- LOGIN (FIREBASE EMAIL & PASSWORD) ---------- */
 function pageLogin() {
   const next = new URLSearchParams((location.hash.split("?")[1] || "")).get("next") || "#/";
+
   $("#app").innerHTML =
-    '<div class="wrap-narrow" style="padding-top:38px;padding-bottom:40px">' +
+    '<div class="wrap-narrow" style="padding-top:38px;padding-bottom:44px">' +
       '<div class="eyebrow">Sign in</div>' +
-      '<h2 style="margin:12px 0 8px">Your mobile number is your account</h2>' +
-      '<p style="color:var(--muted);font-size:14.5px">We use it to send you a code and to update you on your ' +
-        "reports. It is never shown publicly.</p>" +
-      '<div class="card" style="margin-top:20px" id="authCard"></div>' +
-      '<p style="margin-top:18px;font-size:13.5px;color:var(--muted)">New here? ' +
-        '<a href="#/register">Create an account</a></p>' +
-    "</div>";
-  stepMobile(next);
-}
-
-function stepMobile(next) {
-  $("#authCard").innerHTML =
-    '<div class="field"><label class="f" for="mob">Mobile number <span class="req">*</span></label>' +
-      '<div class="row" style="flex-wrap:nowrap">' +
-        '<span class="mono" style="padding:11px 12px;border:1px solid var(--line);border-radius:var(--r-sm);background:var(--paper)">+91</span>' +
-        '<input class="i" id="mob" inputmode="numeric" autocomplete="tel" maxlength="10" placeholder="98765 43210"></div>' +
-      '<div class="hint">10 digits, no spaces.</div><div class="err hide" id="mobErr"></div></div>' +
-    '<button class="btn block" id="sendOtp">Send code</button>';
-
-  $("#mob").focus();
-  $("#mob").addEventListener("keydown", e => { if (e.key === "Enter") $("#sendOtp").click(); });
-  $("#sendOtp").onclick = async () => {
-    const mobile = $("#mob").value.replace(/\D/g, "");
-    const err = $("#mobErr");
-    if (!/^[6-9]\d{9}$/.test(mobile)) {
-      err.textContent = "That doesn't look like an Indian mobile number."; err.classList.remove("hide"); return;
-    }
-    err.classList.add("hide");
-    const btn = $("#sendOtp"); btn.disabled = true; btn.textContent = "Sending…";
-    try {
-      const res = await api("requestOtp", { body:{ mobile } });
-      stepOtp(mobile, next, res.devHint);
-    } catch (e) {
-      err.textContent = e.message; err.classList.remove("hide");
-      btn.disabled = false; btn.textContent = "Send code";
-    }
-  };
-}
-
-function stepOtp(mobile, next, devHint) {
-  $("#authCard").innerHTML =
-    '<div class="spread" style="margin-bottom:14px"><div><div style="font-size:13px;color:var(--muted)">Code sent to</div>' +
-      '<div class="mono" style="font-weight:600">+91 ' + esc(mobile) + "</div></div>" +
-      '<button class="btn quiet sm" id="changeNum">Change</button></div>' +
-    '<label class="f">6-digit code</label><div class="otpwrap" id="otpWrap">' +
-      Array.from({ length:6 }).map((_, i) =>
-        '<input inputmode="numeric" maxlength="1" aria-label="Digit ' + (i+1) + '">').join("") + "</div>" +
-    '<div class="err hide" id="otpErr"></div>' +
-    (devHint ? '<div class="banner info" style="margin-top:12px"><div>Demo mode — the code is <strong class="mono">' +
-      esc(devHint) + "</strong>.</div></div>" : "") +
-    '<button class="btn block" style="margin-top:14px" id="verify">Verify and continue</button>' +
-    '<button class="btn quiet block sm" style="margin-top:8px" id="resend">Resend code</button>';
-
-  const inputs = [...$("#otpWrap").querySelectorAll("input")];
-  inputs[0].focus();
-  inputs.forEach((el, i) => {
-    el.addEventListener("input", () => {
-      el.value = el.value.replace(/\D/g, "");
-      if (el.value && i < 5) inputs[i + 1].focus();
-      if (inputs.every(x => x.value)) $("#verify").click();
-    });
-    el.addEventListener("keydown", e => {
-      if (e.key === "Backspace" && !el.value && i > 0) inputs[i - 1].focus();
-    });
-    el.addEventListener("paste", e => {
-      const d = (e.clipboardData.getData("text") || "").replace(/\D/g, "").slice(0, 6);
-      if (d) { e.preventDefault(); d.split("").forEach((c, k) => inputs[k] && (inputs[k].value = c));
-               inputs[Math.min(d.length, 5)].focus(); if (d.length === 6) $("#verify").click(); }
-    });
-  });
-
-  $("#changeNum").onclick = () => stepMobile(next);
-  $("#resend").onclick = async () => { await api("requestOtp", { body:{ mobile } }); toast("New code sent"); };
-  $("#verify").onclick = async () => {
-    const otp = inputs.map(i => i.value).join("");
-    const err = $("#otpErr");
-    if (otp.length < 6) { err.textContent = "Enter all six digits."; err.classList.remove("hide"); return; }
-    const btn = $("#verify"); btn.disabled = true; btn.textContent = "Verifying…";
-    try {
-      const res = await api("verifyOtp", { body:{ mobile, otp } });
-      API_CONFIG.authToken = res.token;
-      state.user = res.user;
-      toast("Signed in");
-      renderNav();
-      go(next);
-    } catch (e) {
-      err.textContent = e.message; err.classList.remove("hide");
-      inputs.forEach(i => (i.value = "")); inputs[0].focus();
-      btn.disabled = false; btn.textContent = "Verify and continue";
-    }
-  };
-}
-
-/* ---------- REGISTER ---------- */
-function pageRegister() {
-  $("#app").innerHTML =
-    '<div class="wrap-narrow" style="padding-top:38px;padding-bottom:40px">' +
-      '<div class="eyebrow">Create account</div>' +
-      '<h2 style="margin:12px 0 8px">Set up your account</h2>' +
-      '<p style="color:var(--muted);font-size:14.5px">Reports carry a display name, or nothing at all if you ' +
-        "choose to stay anonymous. Your number stays private either way.</p>" +
+      '<h2 style="margin:12px 0 8px">Sign in to City Care</h2>' +
+      '<p style="color:var(--muted);font-size:14.5px">Access your civic reports and account details.</p>' +
       '<div class="card" style="margin-top:20px">' +
-        '<div class="field"><label class="f" for="rname">Display name <span class="req">*</span></label>' +
-          '<input class="i" id="rname" maxlength="60" placeholder="How you appear on the register">' +
-          '<div class="hint">Use a full name or initials. This appears next to reports you file publicly.</div>' +
-          '<div class="err hide" id="rnameErr"></div></div>' +
-        '<div class="field"><label class="f" for="rmob">Mobile number <span class="req">*</span></label>' +
-          '<div class="row" style="flex-wrap:nowrap">' +
-            '<span class="mono" style="padding:11px 12px;border:1px solid var(--line);border-radius:var(--r-sm);background:var(--paper)">+91</span>' +
-            '<input class="i" id="rmob" inputmode="numeric" maxlength="10" placeholder="98765 43210"></div>' +
-          '<div class="err hide" id="rmobErr"></div></div>' +
-        '<div class="field"><label class="f" for="rlang">Language</label>' +
-          '<select class="i" id="rlang"><option value="en">English</option><option value="hi">हिन्दी</option></select></div>' +
-        '<div class="field"><label class="row" style="flex-wrap:nowrap;align-items:flex-start;gap:9px;font-size:13.5px">' +
-          '<input type="checkbox" id="ranon" style="margin-top:3px;width:17px;height:17px">' +
-          "<span>File my reports anonymously by default. Authorities still receive your details; " +
-          "the public register shows “Anonymous”.</span></label></div>" +
-        '<div class="field"><label class="row" style="flex-wrap:nowrap;align-items:flex-start;gap:9px;font-size:13.5px">' +
-          '<input type="checkbox" id="rconsent" style="margin-top:3px;width:17px;height:17px">' +
-          "<span>I agree that reports I file, including photographs and location, may be published on the " +
-          "public register and shared with the relevant authority. <span class=\"req\">*</span></span></label>" +
-          '<div class="err hide" id="rconsentErr"></div></div>' +
-        '<button class="btn block" id="doReg">Create account</button>' +
+        authTabsHtml("login", next) +
+        firebaseSetupBanner() +
+        '<form id="loginForm" novalidate>' +
+          '<div class="field">' +
+            '<label class="f" for="loginEmail">Email address <span class="req">*</span></label>' +
+            '<input class="i" id="loginEmail" type="email" autocomplete="email" placeholder="you@example.com">' +
+            '<div class="err hide" id="loginEmailErr"></div>' +
+          "</div>" +
+          '<div class="field" style="margin-bottom:10px">' +
+            '<label class="f" for="loginPass">Password <span class="req">*</span></label>' +
+            '<div class="pw-wrap">' +
+              '<input class="i" id="loginPass" type="password" autocomplete="current-password" placeholder="Enter your password">' +
+              '<button type="button" class="pw-toggle" id="loginPassToggle"></button>' +
+            "</div>" +
+            '<div class="err hide" id="loginPassErr"></div>' +
+          "</div>" +
+          '<div class="spread" style="margin-bottom:16px">' +
+            '<button type="button" class="btn quiet sm" id="forgotPwBtn" style="padding-left:0;color:var(--green)">Forgot Password?</button>' +
+          "</div>" +
+          '<div class="banner info hide" id="loginInfo" style="margin-bottom:14px"></div>' +
+          '<div class="err hide" id="loginErr" style="margin-bottom:12px"></div>' +
+          '<button type="submit" class="btn block" id="loginSubmit">Sign in</button>' +
+        "</form>" +
       "</div>" +
-      '<p style="margin-top:18px;font-size:13.5px;color:var(--muted)">Already have an account? ' +
-        '<a href="#/login">Sign in</a></p></div>';
+      '<p style="margin-top:18px;font-size:13.5px;color:var(--muted)">New to City Care? ' +
+        '<a href="#/register' + (next !== "#/" ? "?next=" + encodeURIComponent(next) : "") + '">Create an account</a></p>' +
+    "</div>";
 
-  $("#doReg").onclick = async () => {
-    const name = $("#rname").value.trim();
-    const mobile = $("#rmob").value.replace(/\D/g, "");
+  AUTH.wirePasswordToggle($("#loginPassToggle"), $("#loginPass"));
+  $("#loginEmail").focus();
+
+  const setErr = (id, msg) => {
+    const el = $(id);
+    if (!msg) { el.classList.add("hide"); return true; }
+    el.textContent = msg;
+    el.classList.remove("hide");
+    return false;
+  };
+
+  $("#forgotPwBtn").onclick = async () => {
+    const email = AUTH.normalizeEmail($("#loginEmail").value);
+    const info = $("#loginInfo");
+    info.classList.add("hide");
+    setErr("#loginErr", "");
+
+    if (!AUTH.isValidEmail(email)) {
+      setErr("#loginEmailErr", "Enter your registered email address first to receive a reset link.");
+      $("#loginEmail").focus();
+      return;
+    }
+    setErr("#loginEmailErr", "");
+
+    const btn = $("#forgotPwBtn");
+    btn.disabled = true;
+    btn.textContent = "Sending reset link…";
+    try {
+      await AUTH.resetPassword(email);
+      toast("Password reset link sent to your email");
+      info.innerHTML = '<div>Password reset link sent to <strong class="mono">' + esc(email) + "</strong>. Check your inbox.</div>";
+      info.classList.remove("hide");
+    } catch (err) {
+      setErr("#loginErr", AUTH.friendlyError(err));
+    } finally {
+      btn.disabled = false;
+      btn.textContent = "Forgot Password?";
+    }
+  };
+
+  $("#loginForm").addEventListener("submit", async e => {
+    e.preventDefault();
+    const email = AUTH.normalizeEmail($("#loginEmail").value);
+    const password = $("#loginPass").value;
+    $("#loginInfo").classList.add("hide");
+    setErr("#loginErr", "");
+
     let ok = true;
-    const set = (id, msg) => { const e = $(id); if (msg) { e.textContent = msg; e.classList.remove("hide"); ok = false; }
-                               else e.classList.add("hide"); };
-    set("#rnameErr", name.length < 2 ? "Enter a name of at least two characters." : "");
-    set("#rmobErr", !/^[6-9]\d{9}$/.test(mobile) ? "Enter a valid 10-digit mobile number." : "");
-    set("#rconsentErr", !$("#rconsent").checked ? "You need to agree before we can publish your reports." : "");
+    ok = setErr("#loginEmailErr", !AUTH.isValidEmail(email) ? "Enter a valid email address." : "") && ok;
+    ok = setErr("#loginPassErr", !password ? "Enter your password." : "") && ok;
     if (!ok) return;
 
-    const btn = $("#doReg"); btn.disabled = true; btn.textContent = "Creating…";
+    const btn = $("#loginSubmit");
+    btn.disabled = true;
+    btn.innerHTML = AUTH.spinnerHtml("Signing in…");
     try {
-      const res = await api("register", {
-        body:{ displayName:name, mobile, language:$("#rlang").value,
-               defaultAnonymous:$("#ranon").checked, consentPublish:true, policyVersion:"1.0" }
-      });
-      API_CONFIG.authToken = res.token; state.user = res.user;
-      toast("Account created"); renderNav(); go("#/report");
-    } catch (e) {
-      toast(e.message); btn.disabled = false; btn.textContent = "Create account";
+      const user = await AUTH.signIn(email, password);
+      toast("Signed in as " + AUTH.displayName(user));
+      go(next);
+    } catch (err) {
+      setErr("#loginErr", AUTH.friendlyError(err));
+      btn.disabled = false;
+      btn.textContent = "Sign in";
     }
+  });
+}
+
+/* ---------- REGISTER (FIREBASE AUTH + FIRESTORE) ---------- */
+function pageRegister() {
+  const next = new URLSearchParams((location.hash.split("?")[1] || "")).get("next") || "#/";
+
+  $("#app").innerHTML =
+    '<div class="wrap-narrow" style="padding-top:38px;padding-bottom:44px">' +
+      '<div class="eyebrow">Sign up</div>' +
+      '<h2 style="margin:12px 0 8px">Create account</h2>' +
+      '<p style="color:var(--muted);font-size:14.5px">We\'ll send a real verification link to your email ' +
+        "and save your profile securely in Firestore.</p>" +
+      '<div class="card" style="margin-top:20px">' +
+        authTabsHtml("register", next) +
+        firebaseSetupBanner() +
+        '<form id="regForm" novalidate>' +
+          '<div class="field">' +
+            '<label class="f" for="rname">Full name <span class="req">*</span></label>' +
+            '<input class="i" id="rname" autocomplete="name" maxlength="80" placeholder="e.g. Aarav Sharma">' +
+            '<div class="err hide" id="rnameErr"></div>' +
+          "</div>" +
+          '<div class="field-grid-2">' +
+            '<div class="field">' +
+              '<label class="f" for="rmob">Mobile number <span class="req">*</span></label>' +
+              '<input class="i" id="rmob" type="tel" inputmode="numeric" autocomplete="tel" maxlength="10" placeholder="10-digit number">' +
+              '<div class="err hide" id="rmobErr"></div>' +
+            "</div>" +
+            '<div class="field">' +
+              '<label class="f" for="rpin">Pincode <span class="req">*</span></label>' +
+              '<input class="i" id="rpin" type="text" inputmode="numeric" autocomplete="postal-code" maxlength="6" placeholder="6-digit pincode">' +
+              '<div class="err hide" id="rpinErr"></div>' +
+            "</div>" +
+          "</div>" +
+          '<div class="field">' +
+            '<label class="f" for="remail">Email address <span class="req">*</span></label>' +
+            '<input class="i" id="remail" type="email" autocomplete="email" placeholder="you@example.com">' +
+            '<div class="hint">A verification link will be sent to this email address.</div>' +
+            '<div class="err hide" id="remailErr"></div>' +
+          "</div>" +
+          '<div class="field">' +
+            '<label class="f" for="raddr">Full address <span class="req">*</span></label>' +
+            '<textarea class="i" id="raddr" autocomplete="street-address" style="min-height:84px" placeholder="House/Flat no., street, landmark, area, city"></textarea>' +
+            '<div class="err hide" id="raddrErr"></div>' +
+          "</div>" +
+          '<div class="field">' +
+            '<label class="f" for="rpass">Password <span class="req">*</span></label>' +
+            '<div class="pw-wrap">' +
+              '<input class="i" id="rpass" type="password" autocomplete="new-password" placeholder="Minimum 6 characters">' +
+              '<button type="button" class="pw-toggle" id="rpassToggle"></button>' +
+            "</div>" +
+            '<div class="err hide" id="rpassErr"></div>' +
+          "</div>" +
+          '<div class="err hide" id="regErr" style="margin-bottom:12px"></div>' +
+          '<button type="submit" class="btn block" id="doReg">Create account</button>' +
+        "</form>" +
+      "</div>" +
+      '<p style="margin-top:18px;font-size:13.5px;color:var(--muted)">Already have an account? ' +
+        '<a href="#/login' + (next !== "#/" ? "?next=" + encodeURIComponent(next) : "") + '">Sign in</a></p>' +
+    "</div>";
+
+  AUTH.wirePasswordToggle($("#rpassToggle"), $("#rpass"));
+
+  $("#rmob").addEventListener("input", e => { e.target.value = e.target.value.replace(/\D/g, "").slice(0, 10); });
+  $("#rpin").addEventListener("input", e => { e.target.value = e.target.value.replace(/\D/g, "").slice(0, 6); });
+
+  const setErr = (id, msg) => {
+    const el = $(id);
+    if (!msg) { el.classList.add("hide"); return true; }
+    el.textContent = msg;
+    el.classList.remove("hide");
+    return false;
   };
+
+  $("#regForm").addEventListener("submit", async e => {
+    e.preventDefault();
+    const name = $("#rname").value.trim();
+    const mobile = $("#rmob").value.replace(/\D/g, "");
+    const email = AUTH.normalizeEmail($("#remail").value);
+    const address = $("#raddr").value.trim();
+    const pincode = $("#rpin").value.replace(/\D/g, "");
+    const password = $("#rpass").value;
+
+    let ok = true;
+    ok = setErr("#rnameErr", name.length < 2 ? "Full name is required (at least 2 characters)." : "") && ok;
+    ok = setErr("#rmobErr", !AUTH.isValidMobile(mobile) ? "Enter a valid 10-digit mobile number." : "") && ok;
+    ok = setErr("#remailErr", !AUTH.isValidEmail(email) ? "Enter a valid email address." : "") && ok;
+    ok = setErr("#raddrErr", address.length < 5 ? "Full address is required (street, area, city)." : "") && ok;
+    ok = setErr("#rpinErr", !AUTH.isValidPincode(pincode) ? "Enter a valid 6-digit numeric pincode." : "") && ok;
+    ok = setErr("#rpassErr", password.length < 6 ? "Password is required (minimum 6 characters)." : "") && ok;
+    setErr("#regErr", "");
+
+    if (!ok) return;
+
+    const btn = $("#doReg");
+    btn.disabled = true;
+    btn.innerHTML = AUTH.spinnerHtml("Creating account…");
+
+    try {
+      const { user, verificationSent, profileSaved, profileError } = await AUTH.signUp({ name, mobile, email, address, pincode, password });
+      if (!profileSaved) {
+        toast("Account created, but profile couldn't save to Firestore: " + (profileError || "check Console"), 5200);
+      } else if (verificationSent) {
+        toast("Verification link sent to " + user.email, 4200);
+      } else {
+        toast("Account created for " + user.email, 4200);
+      }
+      go(next !== "#/" ? next : "#/me?welcome=1");
+    } catch (err) {
+      setErr("#regErr", AUTH.friendlyError(err));
+    } finally {
+      btn.disabled = false;
+      btn.textContent = "Create account";
+    }
+  });
 }
 
 /* ---------- REPORT WIZARD ---------- */
@@ -427,13 +543,16 @@ async function loadArea() {
   try {
     const a = await api("resolveArea", { params:{ lat:d.lat, lng:d.lng } });
     d.area = a;
-    if (!d.address) { d.address = a.address; $("#addr").value = a.address; }
-    $("#areaBox").innerHTML =
-      '<div class="banner info" style="margin-bottom:14px"><div><strong>' + esc(a.ulb) + "</strong> · " +
-      esc(a.ward) + " · " + esc(a.district) + ", " + esc(a.state) +
-      "<br><span style=\"font-size:12.5px\">" +
-      (a.routingTier === 2 ? "We can route this directly to the department."
-        : "We'll prepare an escalation you file yourself, and track it here.") + "</span></div></div>";
+    if (!d.address && a.address) { d.address = a.address; $("#addr").value = a.address; }
+    const locParts = [a.ulb, a.ward, a.district, a.state].filter(Boolean);
+    $("#areaBox").innerHTML = locParts.length
+      ? '<div class="banner info" style="margin-bottom:14px"><div><strong>' + esc(locParts[0]) + "</strong>" +
+          (locParts.length > 1 ? " · " + esc(locParts.slice(1).join(" · ")) : "") +
+          "<br><span style=\"font-size:12.5px\">" +
+          (a.routingTier === 2 ? "Location resolved from GPS. Edit the landmark above if needed."
+            : "We'll save this location with your report.") + "</span></div></div>"
+      : '<div class="banner info" style="margin-bottom:14px"><div><strong>Location pinned.</strong> ' +
+          "Add your full landmark / city in the address box above.</div></div>";
     loadDuplicates();
   } catch (e) { $("#areaBox").innerHTML = errorBox(e.message); }
 }
@@ -468,41 +587,54 @@ function wizEvidence() {
   const d = state.draft;
   const cat = CATEGORIES.find(c => c.id === d.categoryId);
   $("#wizBody").innerHTML =
-    '<div class="banner info" style="margin-bottom:14px"><div>Photos need to show the problem clearly. ' +
-      "We read the capture time and coordinates from the file — that's what makes a later " +
-      "“this was fixed” claim checkable.</div></div>" +
+    '<div class="banner info" style="margin-bottom:14px"><div>Photos are compressed automatically and saved directly ' +
+      "with your report in Firestore so everyone can view the real evidence.</div></div>" +
     '<div class="dropzone" id="dz"><div style="font-size:26px">📷</div>' +
       '<div style="font-weight:600;margin-top:8px">Add photos</div>' +
-      '<div class="hint">Up to 5 files, 10 MB each. JPG, PNG or MP4.</div></div>' +
-    '<input type="file" id="fileIn" accept="image/*,video/mp4" capture="environment" multiple class="hide">' +
+      '<div class="hint">Up to 4 photos (JPG, PNG, WebP). Compressed automatically.</div></div>' +
+    '<input type="file" id="fileIn" accept="image/*" capture="environment" multiple class="hide">' +
     '<div class="filegrid" id="fileGrid"></div>' +
     '<div class="err hide" id="fileErr"></div>' +
     wizNav("Back", "Continue", null, false);
 
   const renderFiles = () => {
     $("#fileGrid").innerHTML = d.files.map((f, i) =>
-      '<div class="fileitem"><img src="' + f.url + '" alt="">' +
+      '<div class="fileitem"><img src="' + (f.dataUrl || f.url) + '" alt="">' +
       '<button class="x" data-i="' + i + '" aria-label="Remove">×</button>' +
-      '<div class="fm">' + Math.round(f.size / 1024) + " KB</div></div>").join("");
+      '<div class="fm">' + Math.max(1, Math.round((f.compressedBytes || f.size) / 1024)) + " KB</div></div>").join("");
     $("#fileGrid").querySelectorAll(".x").forEach(b => b.onclick = () => {
-      URL.revokeObjectURL(d.files[+b.dataset.i].url);
-      d.files.splice(+b.dataset.i, 1); renderFiles();
+      const removed = d.files.splice(+b.dataset.i, 1)[0];
+      if (removed && removed.url && removed.url.startsWith("blob:")) URL.revokeObjectURL(removed.url);
+      renderFiles();
     });
   };
   renderFiles();
 
   $("#dz").onclick = () => $("#fileIn").click();
-  $("#fileIn").onchange = e => {
+  $("#fileIn").onchange = async e => {
     const err = $("#fileErr"); err.classList.add("hide");
-    for (const f of e.target.files) {
-      if (d.files.length >= 5) { err.textContent = "Five files is the limit."; err.classList.remove("hide"); break; }
-      if (f.size > 10 * 1024 * 1024) { err.textContent = f.name + " is over 10 MB."; err.classList.remove("hide"); continue; }
-      d.files.push({ name:f.name, size:f.size, type:f.type, url:URL.createObjectURL(f), raw:f });
+    const chosen = [...e.target.files];
+    e.target.value = "";
+    const dz = $("#dz");
+    const prevHtml = dz.innerHTML;
+    dz.innerHTML = '<div style="padding:10px 0">' + AUTH.spinnerHtml("Processing photos…") + "</div>";
+    for (const f of chosen) {
+      if (d.files.length >= 4) { err.textContent = "Four photos is the maximum per report."; err.classList.remove("hide"); break; }
+      if (!f.type.startsWith("image/")) { err.textContent = f.name + " is not an image file."; err.classList.remove("hide"); continue; }
+      if (f.size > 15 * 1024 * 1024) { err.textContent = f.name + " is over 15 MB."; err.classList.remove("hide"); continue; }
+      try {
+        const { dataUrl, bytes } = await compressImageToDataUrl(f, 800, 0.72);
+        d.files.push({ name: f.name, size: f.size, compressedBytes: bytes, type: "image/jpeg", dataUrl, url: dataUrl });
+      } catch (ex) {
+        err.textContent = "Could not process " + f.name + ": " + ex.message;
+        err.classList.remove("hide");
+      }
     }
-    e.target.value = ""; renderFiles();
+    dz.innerHTML = prevHtml;
+    renderFiles();
   };
   bindWizNav(() => {
-    if (CATEGORIES.find(c => c.id === d.categoryId) && !d.files.length) {
+    if (cat && !d.files.length) {
       const err = $("#fileErr");
       err.textContent = "A photo is required for " + cat.name.toLowerCase() + ". Without evidence there is nothing to verify later.";
       err.classList.remove("hide"); return;
@@ -563,7 +695,7 @@ function wizReview() {
       row("Location", '<span class="mono">' + d.lat.toFixed(5) + ", " + d.lng.toFixed(5) + "</span>") +
       row("Address", esc(d.address || "—")) +
       row("Authority", esc(d.area ? d.area.ulb + " · " + d.area.ward : "—")) +
-      row("Filed as", d.anonymous ? "Anonymous" : esc(state.user ? state.user.displayName : "You")) +
+      row("Filed as", d.anonymous ? "Anonymous" : esc(state.user ? AUTH.displayName(state.user) : "You")) +
     "</div>" +
     '<div class="banner warn" style="margin-top:14px"><div>Once filed, this becomes a public record with a ' +
       "permanent reference. You can withdraw it, but the withdrawal is recorded too.</div></div>" +
@@ -571,32 +703,27 @@ function wizReview() {
 
   bindWizNav(async () => {
     if (!requireAuth("#/report")) return;
-    const btn = $("#wizNext"); btn.disabled = true; btn.textContent = "Filing…";
+    const btn = $("#wizNext"); btn.disabled = true; btn.innerHTML = AUTH.spinnerHtml("Filing report…");
     try {
-      // 1. Ask Boomi for upload slots, push each file, confirm.
-      const assetIds = [];
-      for (const f of d.files) {
-        const intent = await api("requestUpload", {
-          body:{ fileName:f.name, mimeType:f.type, byteSize:f.size, purpose:"report_evidence" }
-        });
-        // TODO: PUT the binary to intent.uploadUrl (Boomi -> Drive), then:
-        await api("confirmUpload", { body:{ assetId:intent.assetId } });
-        assetIds.push(intent.assetId);
-      }
-      // 2. Create the report.
       const r = await api("createReport", {
         body:{
           categoryId:d.categoryId, title:d.title.trim(), description:d.description.trim(),
           lat:d.lat, lng:d.lng, address:d.address,
           state:d.area?.state, district:d.area?.district, ulb:d.area?.ulb, ward:d.area?.ward,
-          anonymous:d.anonymous, mediaAssetIds:assetIds, language:state.user?.language || "en",
+          anonymous:d.anonymous,
+          photos:d.files.map(f => f.dataUrl || f.url).filter(Boolean),
         }
       });
       state.draft = null;
-      toast("Filed as " + r.ref);
+      toast("Report filed as " + r.ref);
       go("#/report/" + r.ref);
     } catch (e) {
-      toast(e.message); btn.disabled = false; btn.textContent = "File this report";
+      toast(e.message);
+    } finally {
+      if (document.body.contains(btn)) {
+        btn.disabled = false;
+        btn.textContent = "File this report";
+      }
     }
   });
 }
@@ -629,8 +756,14 @@ async function pageDashboard() {
           [["newest","Newest first"],["oldest","Oldest first"],["days","Longest open"],["support","Most supported"]]
             .map(([v, l]) => '<option value="' + v + '"' + (f.sort === v ? " selected" : "") + ">" + l + "</option>").join("") +
         "</select></div>" +
-      '<div class="spread" style="margin-bottom:12px"><span class="mono" style="font-size:12px;color:var(--muted)" id="resCount"></span>' +
-        '<button class="btn quiet sm" id="clearF">Clear filters</button></div>' +
+      '<div class="spread" style="margin-bottom:12px">' +
+        '<span class="mono" style="font-size:12px;color:var(--muted)" id="resCount"></span>' +
+        '<div class="row" style="gap:8px">' +
+          '<button type="button" class="btn ' + ((state.viewMode || "cards") === "cards" ? "" : "ghost ") + 'sm" id="viewCards">Cards</button>' +
+          '<button type="button" class="btn ' + (state.viewMode === "table" ? "" : "ghost ") + 'sm" id="viewTable">Table</button>' +
+          '<button class="btn quiet sm" id="clearF">Clear filters</button>' +
+        '</div>' +
+      '</div>' +
       '<div id="results">' + loadingGrid() + "</div>" +
     "</div>";
 
@@ -644,6 +777,14 @@ async function pageDashboard() {
   $("#clearF").onclick = () => {
     state.filters = { q:"", categoryId:"", status:"", state:"", sort:"newest" }; pageDashboard();
   };
+  const setView = mode => {
+    state.viewMode = mode;
+    $("#viewCards").className = "btn " + (mode === "cards" ? "" : "ghost ") + "sm";
+    $("#viewTable").className = "btn " + (mode === "table" ? "" : "ghost ") + "sm";
+    loadResults();
+  };
+  $("#viewCards").onclick = () => setView("cards");
+  $("#viewTable").onclick = () => setView("table");
 
   try {
     const s = await api("platformStats");
@@ -670,11 +811,46 @@ async function loadResults() {
     const res = await api("listReports", { params:{ ...state.filters, limit:60 } });
     $("#resCount").textContent = nf(res.total) + " matching " + (res.total === 1 ? "report" : "reports");
     $("#results").innerHTML = res.items.length
-      ? '<div class="grid" style="grid-template-columns:repeat(auto-fill,minmax(285px,1fr))">' +
-          res.items.map(reportCard).join("") + "</div>"
-      : '<div class="empty"><h3>Nothing matches those filters</h3>' +
-        "<p>Widen the search, or file the first report for this area.</p>" +
-        '<a class="btn" href="#/report">File a report</a></div>';
+      ? (state.viewMode === "table"
+          ? '<div class="card tight"><div class="table-scroll"><table class="tbl"><thead><tr>' +
+              '<th>Photo</th><th>Reference</th><th>Report &amp; Category</th><th>Filed by</th>' +
+              '<th>Location</th><th>Status</th><th>Supports</th><th>Date</th><th>Action</th>' +
+            '</tr></thead><tbody>' +
+            res.items.map(r => {
+              const hot = r.daysOpen > 21 && r.status !== "verified_fixed";
+              return '<tr>' +
+                '<td style="width:68px">' +
+                  '<div style="width:58px;height:42px;border-radius:5px;overflow:hidden;border:1px solid var(--line)">' +
+                    reportImg(r, 42) +
+                  '</div>' +
+                '</td>' +
+                '<td class="mono" style="font-size:11.5px;white-space:nowrap">' + esc(r.ref) +
+                  '<div class="days-badge ' + (hot ? "hot" : "") + '" style="font-size:10.5px;margin-top:3px">' +
+                    (r.status === "verified_fixed" ? "closed" : r.daysOpen + "d open") + '</div></td>' +
+                '<td><strong>' + esc(r.title) + '</strong>' +
+                  '<div style="margin-top:4px"><span class="pill">' + r.categoryIcon + " " + esc(r.categoryName) + '</span></div></td>' +
+                '<td style="white-space:nowrap">' + esc(r.reporter || "Resident") + '</td>' +
+                '<td style="max-width:210px">' + esc(r.ulb || "—") +
+                  (r.address ? '<div style="font-size:11.5px;color:var(--muted);margin-top:2px">' + esc(r.address) + '</div>' : "") + '</td>' +
+                '<td>' + stampHtml(r.status) + '</td>' +
+                '<td class="mono">▲ ' + nf(r.supportCount) + '</td>' +
+                '<td class="mono" style="font-size:11.5px;white-space:nowrap">' + fmtDate(r.createdAt) + '</td>' +
+                '<td><a class="btn ghost sm" href="#/report/' + esc(r.ref) + '">View</a></td>' +
+              '</tr>';
+            }).join("") +
+            '</tbody></table></div></div>'
+          : '<div class="grid" style="grid-template-columns:repeat(auto-fill,minmax(285px,1fr))">' +
+              res.items.map(reportCard).join("") + "</div>")
+      : (() => {
+          const hasFilter = Boolean(state.filters.q || state.filters.categoryId || state.filters.status || state.filters.state);
+          return hasFilter
+            ? '<div class="empty"><h3>Nothing matches those filters</h3>' +
+              "<p>Widen the search, or clear filters to see all real reports.</p>" +
+              '<a class="btn" href="#/report">File a report</a></div>'
+            : '<div class="empty card"><h3>No reports filed yet</h3>' +
+              "<p>All fake sample data has been removed. Submit the first real report to populate the register.</p>" +
+              '<a class="btn" href="#/report">File the first report</a></div>';
+        })();
   } catch (e) {
     $("#results").innerHTML = errorBox(e.message);
   }
@@ -707,11 +883,15 @@ async function pageDetail(ref) {
               '<span class="pill">' + r.categoryIcon + " " + esc(r.categoryName) + "</span></div>" +
             stampHtml(r.status) + "</div>" +
           '<p style="margin:14px 0 0;color:var(--ink-2)">' + esc(r.description) + "</p>" +
-          '<div class="filegrid" style="margin-top:14px">' +
-            Array.from({ length:r.mediaCount }).map((_, i) =>
-              '<div class="thumb" style="width:100%;height:84px">EVIDENCE ' + (i + 1) + "</div>").join("") + "</div>" +
-          '<div class="hint">Photographs are served through the app, not linked from storage — ' +
-            "originals with full metadata are retained privately as evidence.</div>" +
+          (Array.isArray(r.photos) && r.photos.length
+            ? '<div class="filegrid" style="margin-top:14px;grid-template-columns:repeat(auto-fill,minmax(160px,1fr))">' +
+                r.photos.map((src, i) =>
+                  '<button type="button" class="fileitem" data-photo-i="' + i + '" style="padding:0;cursor:zoom-in;text-align:left">' +
+                    '<img src="' + src + '" alt="Report photo ' + (i + 1) + '" style="width:100%;height:140px;object-fit:cover;display:block">' +
+                    '<div class="fm">Photo ' + (i + 1) + " · tap to zoom</div>" +
+                  "</button>").join("") +
+              "</div>"
+            : '<div class="hint" style="margin-top:14px">No photo attached to this report.</div>') +
         "</div>" +
 
         '<div class="card" style="margin-top:14px">' +
@@ -767,7 +947,11 @@ async function pageDetail(ref) {
           '<div class="eyebrow">Share this case</div>' +
           '<div class="row" style="margin-top:10px">' +
             '<button class="btn ghost sm" id="copyLink">Copy link</button>' +
-            '<button class="btn quiet sm" id="copyRef">Copy reference</button></div></div>' +
+            '<button class="btn quiet sm" id="copyRef">Copy reference</button>' +
+            (state.user && r.reporterUid && state.user.uid === r.reporterUid
+              ? '<button class="btn quiet sm" id="delReportBtn" style="color:var(--oxide)">Delete report</button>'
+              : "") +
+          "</div></div>" +
       "</div>" +
     "</div></div>";
 
@@ -775,22 +959,40 @@ async function pageDetail(ref) {
     $("#detailGrid").style.gridTemplateColumns = "1.7fr 1fr";
   wireReveal();
 
+  $("#app").querySelectorAll("[data-photo-i]").forEach(el => el.onclick = () => {
+    const idx = +el.dataset.photoI;
+    if (r.photos[idx]) openPhotoModal(r.photos[idx], r.title + " — Photo " + (idx + 1));
+  });
+
   $("#supBtn").onclick = async () => {
     if (!requireAuth(location.hash)) return;
-    const res = await api("supportReport", { pathParams:{ ref:r.ref } });
-    $("#supN").textContent = nf(res.supportCount);
-    toast("Support recorded");
+    try {
+      const res = await api("supportReport", { pathParams:{ ref:r.ref } });
+      $("#supN").textContent = nf(res.supportCount);
+      toast(res.alreadySupported ? "You already supported this report" : "Support recorded");
+    } catch (e) { toast(e.message); }
   };
   const verify = async verdict => {
     if (!requireAuth(location.hash)) return;
-    await api("submitVerify", { pathParams:{ ref:r.ref }, body:{ verdict, lat:r.lat, lng:r.lng } });
-    toast(verdict === "fixed" ? "Recorded — thanks for checking" : "Dispute recorded on the case ledger");
-    pageDetail(r.ref);
+    try {
+      await api("submitVerify", { pathParams:{ ref:r.ref }, body:{ verdict, lat:r.lat, lng:r.lng } });
+      toast(verdict === "fixed" ? "Recorded — thanks for checking" : "Dispute recorded on the case ledger");
+      pageDetail(r.ref);
+    } catch (e) { toast(e.message); }
   };
   $("#vFixed").onclick = () => verify("fixed");
   $("#vBroken").onclick = () => verify("still_broken");
   $("#copyLink").onclick = () => { navigator.clipboard.writeText(location.href); toast("Link copied"); };
   $("#copyRef").onclick = () => { navigator.clipboard.writeText(r.ref); toast("Reference copied"); };
+  const delBtn = $("#delReportBtn");
+  if (delBtn) delBtn.onclick = async () => {
+    if (!confirm("Delete report " + r.ref + " permanently from Firestore?")) return;
+    try {
+      await api("deleteReport", { pathParams:{ ref:r.ref } });
+      toast("Report deleted");
+      go("#/dashboard");
+    } catch (e) { toast(e.message); }
+  };
 }
 
 /* ---------- ESCALATION ASSIST ---------- */
@@ -858,34 +1060,208 @@ async function pageEscalate(ref) {
 
 /* ---------- MY ACCOUNT ---------- */
 async function pageMe() {
+  if (!state.user && AUTH.isConfigured() && !AUTH.isAuthResolved()) {
+    $("#app").innerHTML = '<div class="wrap" style="padding-top:28px;padding-bottom:44px">' +
+      '<div class="skel" style="height:260px"></div></div>';
+    return;
+  }
   if (!requireAuth("#/me")) return;
   const u = state.user;
+  const name = AUTH.displayName(u);
+  const welcome = new URLSearchParams((location.hash.split("?")[1] || "")).get("welcome") === "1";
+  const reportsFiled = u.reportsFiled ?? 0;
+  const verificationsMade = u.verificationsMade ?? 0;
+  const trustScore = u.trustScore ?? 50;
+
   $("#app").innerHTML =
-    '<div class="wrap" style="padding-top:28px;padding-bottom:40px">' +
-      '<div class="eyebrow">Your account</div>' +
-      '<h2 style="margin:10px 0 18px">' + esc(u.displayName) + "</h2>" +
+    '<div class="wrap" style="padding-top:28px;padding-bottom:44px">' +
+      (welcome
+        ? '<div class="banner info" style="margin-bottom:18px"><div>' +
+            '<strong>Account created!</strong> A verification link has been sent to ' +
+            '<strong class="mono">' + esc(u.email || "") + "</strong>. Please check your inbox and verify your email." +
+          "</div></div>"
+        : "") +
+      '<div class="spread" style="margin-bottom:18px;align-items:flex-start">' +
+        '<div class="row" style="gap:14px">' +
+          '<span class="avatar" style="width:48px;height:48px;font-size:18px">' + esc(AUTH.initials(name)) + "</span>" +
+          "<div>" +
+            '<div class="eyebrow">Your account</div>' +
+            '<h2 style="margin-top:4px">' + esc(name) + "</h2>" +
+          "</div>" +
+        "</div>" +
+        '<button type="button" class="btn ghost sm" id="topOutBtn" style="color:var(--oxide);border-color:var(--oxide-bd)">Log out</button>' +
+      "</div>" +
+
+      '<div class="card" style="margin-bottom:20px">' +
+        '<div class="spread" style="margin-bottom:10px">' +
+          '<div class="eyebrow">Saved profile details</div>' +
+          '<div class="row" style="gap:8px">' +
+            (u.emailVerified
+              ? '<span class="pill" style="background:var(--teal-lt);color:var(--teal)">✓ Email verified</span>'
+              : '<span class="pill" style="background:var(--amber-lt);color:var(--amber-tx)">Verification pending</span>') +
+            '<button type="button" class="btn ghost sm" id="editProfBtn">Edit profile</button>' +
+          "</div>" +
+        "</div>" +
+        (!u.emailVerified
+          ? '<div class="row" style="margin-bottom:10px;gap:8px">' +
+              '<button type="button" class="btn ghost sm" id="resendVerifyBtn">Resend verification link</button>' +
+              '<button type="button" class="btn quiet sm" id="checkVerifyBtn">I\'ve verified my email</button>' +
+            "</div>"
+          : "") +
+        (!u.mobile || !u.address || !u.pincode
+          ? '<div class="banner warn" style="margin-bottom:12px;font-size:13px"><div>' +
+              'Some profile details are missing from Firestore. Click <strong>Edit profile</strong> to fill and save them.' +
+            "</div></div>"
+          : "") +
+        '<div id="profView" class="profile-kv">' +
+          '<div class="pkv-row"><span class="pkv-l">Full name</span><span class="pkv-v">' + esc(name) + "</span></div>" +
+          '<div class="pkv-row"><span class="pkv-l">Email address</span><span class="pkv-v mono">' + esc(u.email || "—") + "</span></div>" +
+          '<div class="pkv-row"><span class="pkv-l">Mobile number</span><span class="pkv-v mono">' + esc(u.mobile || "—") + "</span></div>" +
+          '<div class="pkv-row"><span class="pkv-l">Full address</span><span class="pkv-v">' + esc(u.address || "—") + "</span></div>" +
+          '<div class="pkv-row"><span class="pkv-l">Pincode</span><span class="pkv-v mono">' + esc(u.pincode || "—") + "</span></div>" +
+          '<div class="pkv-row"><span class="pkv-l">UID</span><span class="pkv-v mono">' + esc(u.uid || u.id || "—") + "</span></div>" +
+          '<div class="pkv-row"><span class="pkv-l">Joined</span><span class="pkv-v">' + (u.createdAt ? fmtDate(u.createdAt) : "—") + "</span></div>" +
+        "</div>" +
+        '<form id="profEditForm" class="hide" novalidate>' +
+          '<div class="field"><label class="f" for="epName">Full name <span class="req">*</span></label>' +
+            '<input class="i" id="epName" value="' + esc(name) + '"></div>' +
+          '<div class="field-grid-2">' +
+            '<div class="field"><label class="f" for="epMob">Mobile number <span class="req">*</span></label>' +
+              '<input class="i" id="epMob" type="tel" inputmode="numeric" maxlength="10" value="' + esc(u.mobile || "") + '" placeholder="10-digit number"></div>' +
+            '<div class="field"><label class="f" for="epPin">Pincode <span class="req">*</span></label>' +
+              '<input class="i" id="epPin" type="text" inputmode="numeric" maxlength="6" value="' + esc(u.pincode || "") + '" placeholder="6-digit pincode"></div>' +
+          "</div>" +
+          '<div class="field"><label class="f" for="epAddr">Full address <span class="req">*</span></label>' +
+            '<textarea class="i" id="epAddr" style="min-height:78px" placeholder="House/Flat no., street, area, city">' + esc(u.address || "") + "</textarea></div>" +
+          '<div class="err hide" id="epErr" style="margin-bottom:10px"></div>' +
+          '<div class="row">' +
+            '<button type="submit" class="btn sm" id="epSaveBtn">Save profile</button>' +
+            '<button type="button" class="btn quiet sm" id="epCancelBtn">Cancel</button>' +
+          "</div>" +
+        "</form>" +
+      "</div>" +
+
       '<div class="statgrid" style="margin-bottom:22px">' +
-        '<div class="stat"><div class="v">' + u.reportsFiled + '</div><div class="l">reports filed</div></div>' +
-        '<div class="stat"><div class="v">' + u.verificationsMade + '</div><div class="l">verifications made</div></div>' +
-        '<div class="stat"><div class="v">' + u.trustScore + '</div><div class="l">trust score</div>' +
+        '<div class="stat"><div class="v">' + reportsFiled + '</div><div class="l">reports filed</div></div>' +
+        '<div class="stat"><div class="v">' + verificationsMade + '</div><div class="l">verifications made</div></div>' +
+        '<div class="stat"><div class="v">' + trustScore + '</div><div class="l">trust score</div>' +
           '<div class="d" style="color:var(--muted)">raises the weight of your verifications</div></div>' +
       "</div>" +
       '<div class="spread" style="margin-bottom:14px"><h3>Reports you filed</h3>' +
         '<a class="btn sm" href="#/report">File another</a></div>' +
       '<div id="mine">' + loadingGrid(3) + "</div>" +
       '<div class="card" style="margin-top:24px">' +
-        '<div class="eyebrow">Your data</div>' +
-        '<p style="font-size:13.5px;margin:8px 0 12px">You can download everything held about you, or ask for ' +
-          "it to be erased. Erasing your account keeps the civic reports on the public register but detaches " +
-          "your identity from them.</p>" +
-        '<div class="row"><button class="btn ghost sm" id="expBtn">Download my data</button>' +
-          '<button class="btn quiet sm" id="delBtn" style="color:var(--oxide)">Erase my account</button>' +
-          '<button class="btn quiet sm" id="outBtn">Sign out</button></div></div>' +
+        '<div class="eyebrow">Your account</div>' +
+        '<p style="font-size:13.5px;margin:8px 0 12px">Your authentication is managed by Firebase Auth and your ' +
+          'profile is stored in Firestore under <code class="mono" style="font-size:12px">users/' + esc(u.uid || "{uid}") + '</code>.</p>' +
+        '<div class="row">' +
+          '<button type="button" class="btn ghost sm" id="expBtn">Download my data</button>' +
+          '<button type="button" class="btn quiet sm" id="outBtn" style="color:var(--oxide)">Log out</button>' +
+        "</div>" +
+      "</div>" +
     "</div>";
 
-  $("#outBtn").onclick = () => { state.user = null; API_CONFIG.authToken = null; renderNav(); toast("Signed out"); go("#/"); };
-  $("#expBtn").onclick = () => toast("Export request queued — you'll get a link by SMS");
-  $("#delBtn").onclick = () => toast("Erasure needs confirmation by SMS before it runs");
+  $("#topOutBtn").onclick = () => AUTH.logout("#/login");
+  $("#outBtn").onclick = () => AUTH.logout("#/login");
+
+  const editBtn = $("#editProfBtn");
+  const profView = $("#profView");
+  const profForm = $("#profEditForm");
+  if (editBtn && profView && profForm) {
+    editBtn.onclick = () => {
+      profView.classList.add("hide");
+      profForm.classList.remove("hide");
+      editBtn.classList.add("hide");
+      $("#epName").focus();
+    };
+    $("#epCancelBtn").onclick = () => {
+      profForm.classList.add("hide");
+      profView.classList.remove("hide");
+      editBtn.classList.remove("hide");
+    };
+    $("#epMob").addEventListener("input", e => { e.target.value = e.target.value.replace(/\D/g, "").slice(0, 10); });
+    $("#epPin").addEventListener("input", e => { e.target.value = e.target.value.replace(/\D/g, "").slice(0, 6); });
+    profForm.addEventListener("submit", async e => {
+      e.preventDefault();
+      const errEl = $("#epErr");
+      const nameVal = $("#epName").value.trim();
+      const mobVal = $("#epMob").value.replace(/\D/g, "");
+      const pinVal = $("#epPin").value.replace(/\D/g, "");
+      const addrVal = $("#epAddr").value.trim();
+      if (nameVal.length < 2) { errEl.textContent = "Enter your full name."; errEl.classList.remove("hide"); return; }
+      if (!AUTH.isValidMobile(mobVal)) { errEl.textContent = "Enter a valid 10-digit mobile number."; errEl.classList.remove("hide"); return; }
+      if (!AUTH.isValidPincode(pinVal)) { errEl.textContent = "Enter a valid 6-digit pincode."; errEl.classList.remove("hide"); return; }
+      if (addrVal.length < 5) { errEl.textContent = "Enter your full address."; errEl.classList.remove("hide"); return; }
+      errEl.classList.add("hide");
+      const saveBtn = $("#epSaveBtn");
+      saveBtn.disabled = true;
+      saveBtn.innerHTML = AUTH.spinnerHtml("Saving…");
+      let saved = false;
+      try {
+        await AUTH.updateProfileDetails({ name: nameVal, mobile: mobVal, address: addrVal, pincode: pinVal });
+        saved = true;
+        toast("Profile saved to Firestore!");
+      } catch (err) {
+        const msg = AUTH.friendlyError(err);
+        errEl.textContent = msg;
+        errEl.classList.remove("hide");
+        toast(msg, 4200);
+      } finally {
+        saveBtn.disabled = false;
+        saveBtn.textContent = "Save profile";
+      }
+      if (saved) pageMe();
+    });
+  }
+
+  const resendBtn = $("#resendVerifyBtn");
+  if (resendBtn) {
+    resendBtn.onclick = async () => {
+      resendBtn.disabled = true;
+      resendBtn.textContent = "Sending…";
+      try {
+        await AUTH.resendVerificationEmail();
+        toast("Verification link sent to " + u.email);
+      } catch (err) {
+        toast(AUTH.friendlyError(err));
+      } finally {
+        resendBtn.disabled = false;
+        resendBtn.textContent = "Resend verification link";
+      }
+    };
+  }
+  const checkBtn = $("#checkVerifyBtn");
+  if (checkBtn) {
+    checkBtn.onclick = async () => {
+      checkBtn.disabled = true;
+      checkBtn.textContent = "Checking…";
+      try {
+        const verified = await AUTH.refreshVerificationStatus();
+        if (verified) {
+          toast("Email verified!");
+          pageMe();
+        } else {
+          toast("Not verified yet. Open the link in your email inbox first.");
+          checkBtn.disabled = false;
+          checkBtn.textContent = "I've verified my email";
+        }
+      } catch (err) {
+        toast(AUTH.friendlyError(err));
+        checkBtn.disabled = false;
+        checkBtn.textContent = "I've verified my email";
+      }
+    };
+  }
+
+  $("#expBtn").onclick = () => {
+    const blob = new Blob([JSON.stringify(u, null, 2)], { type:"application/json" });
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(blob);
+    a.download = "citycare-profile-" + (u.uid || "me") + ".json";
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+    toast("Downloaded profile JSON");
+  };
 
   try {
     const res = await api("myReports");
@@ -910,11 +1286,27 @@ async function pageTransparency() {
       '<div class="card" style="margin-top:14px"><div class="eyebrow" style="margin-bottom:12px">By local body</div>' +
         '<div class="table-scroll"><div id="scoreTbl"><div class="skel" style="height:200px"></div></div></div></div>' +
       '<div class="card" style="margin-top:14px"><div class="eyebrow">Open data</div>' +
-        '<p style="font-size:13.5px;margin:8px 0 12px">The full register is downloadable so journalists and ' +
-          "researchers can check our numbers rather than take them on trust.</p>" +
-        '<div class="row"><button class="btn ghost sm">Download CSV</button>' +
-          '<button class="btn quiet sm">API documentation</button></div></div>' +
+        '<p style="font-size:13.5px;margin:8px 0 12px">Download the live register as a CSV file so anyone ' +
+          "can verify the numbers directly.</p>" +
+        '<div class="row"><button type="button" class="btn ghost sm" id="csvBtn">Download CSV</button></div></div>' +
     "</div>";
+
+  $("#csvBtn").onclick = async () => {
+    try {
+      const res = await api("listReports", { params: { limit: 1000 } });
+      if (!res.items.length) return toast("No reports to export yet");
+      const escCsv = v => '"' + String(v ?? "").replace(/"/g, '""') + '"';
+      const rows = [["ref","category","title","status","reporter","ulb","state","address","daysOpen","supportCount","createdAt"].join(",")];
+      res.items.forEach(r => rows.push([r.ref, r.categoryName, r.title, r.status, r.reporter, r.ulb, r.state, r.address, r.daysOpen, r.supportCount, r.createdAt].map(escCsv).join(",")));
+      const blob = new Blob([rows.join("\n")], { type: "text/csv;charset=utf-8" });
+      const a = document.createElement("a");
+      a.href = URL.createObjectURL(blob);
+      a.download = "citycare-reports.csv";
+      a.click();
+      setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+      toast("Exported " + res.items.length + " reports to CSV");
+    } catch (e) { toast(e.message); }
+  };
 
   try {
     const [s, cards] = await Promise.all([api("platformStats"), api("areaScorecards")]);
@@ -923,7 +1315,7 @@ async function pageTransparency() {
       '<div class="eyebrow">Reports by category</div><div class="chart-bars" style="margin-top:8px">' +
       s.byCategory.map(c =>
         '<div class="b"><div class="bv">' + c.count + "</div>" +
-        '<div class="fill" style="height:' + Math.round((c.count / max) * 78) + '%"></div>' +
+        '<div class="fill" style="height:' + (c.count ? Math.round((c.count / max) * 78) : 0) + '%"></div>' +
         '<div class="bl">' + esc(c.name) + "</div></div>").join("") + "</div>";
 
     const bar = (v, color) =>
@@ -932,18 +1324,20 @@ async function pageTransparency() {
       '%;height:100%;background:' + color + '"></div></div>' +
       '<span class="mono" style="font-size:11.5px;width:34px">' + Math.round(v * 100) + "%</span></div>";
 
-    $("#scoreTbl").innerHTML =
-      '<table class="tbl"><thead><tr><th>Local body</th><th>Reports</th><th>Median days</th>' +
-      "<th>SLA met</th><th>Closures disputed</th></tr></thead><tbody>" +
-      cards.map(c =>
-        "<tr><td><strong>" + esc(c.ulb) + '</strong><div style="font-size:12px;color:var(--muted)">' +
-          esc(c.city) + "</div></td>" +
-        '<td class="mono">' + nf(c.reports) + "</td>" +
-        '<td class="mono" style="color:' + (c.medianDays > 25 ? "var(--oxide)" : "inherit") + '">' +
-          c.medianDays + "</td>" +
-        "<td>" + bar(c.slaCompliance, "var(--teal)") + "</td>" +
-        "<td>" + bar(c.disputeRate, "var(--oxide)") + "</td></tr>").join("") +
-      "</tbody></table>";
+    $("#scoreTbl").innerHTML = cards.length
+      ? '<table class="tbl"><thead><tr><th>Local body</th><th>Reports</th><th>Median days</th>' +
+        "<th>SLA met</th><th>Closures disputed</th></tr></thead><tbody>" +
+        cards.map(c =>
+          "<tr><td><strong>" + esc(c.ulb) + '</strong><div style="font-size:12px;color:var(--muted)">' +
+            esc(c.city) + "</div></td>" +
+          '<td class="mono">' + nf(c.reports) + "</td>" +
+          '<td class="mono" style="color:' + (c.medianDays > 25 ? "var(--oxide)" : "inherit") + '">' +
+            c.medianDays + "</td>" +
+          "<td>" + bar(c.slaCompliance, "var(--teal)") + "</td>" +
+          "<td>" + bar(c.disputeRate, "var(--oxide)") + "</td></tr>").join("") +
+        "</tbody></table>"
+      : '<div class="empty" style="padding:28px 14px"><h3>No scorecards yet</h3>' +
+        "<p>City scorecards are calculated automatically from real reports in Firestore.</p></div>";
     wireReveal();
   } catch (e) {
     $("#chartBox").innerHTML = errorBox(e.message);

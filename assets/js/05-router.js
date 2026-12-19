@@ -10,6 +10,8 @@
    8. ROUTER
    ══════════════════════════════════════════════════════════════════════ */
 function route() {
+  closeNavUserMenu();
+
   const raw = (location.hash || "#/").split("?")[0];
   const parts = raw.replace(/^#\//, "").split("/").filter(Boolean);
   renderNav();
@@ -29,6 +31,9 @@ function route() {
   return page404();
 }
 function done(v) { wireReveal(); return v; }
+
+// Start Firebase Auth persistence listener
+AUTH.initListener();
 
 window.addEventListener("hashchange", route);
 window.addEventListener("DOMContentLoaded", route);
