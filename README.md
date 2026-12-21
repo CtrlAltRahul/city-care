@@ -1,4 +1,4 @@
-# Nagrik Register — front end
+# City Care — front end
 
 An independent public register for civic complaints in India. Citizens file a
 report with geotagged photographic evidence; the platform routes it to the right
